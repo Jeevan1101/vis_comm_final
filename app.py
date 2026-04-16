@@ -20,6 +20,19 @@ st.set_page_config(
     initial_sidebar_state="expanded",
 )
 
+# Force sidebar open via JS (fixes hidden-toggle bug on Streamlit Cloud)
+st.markdown("""
+<script>
+(function() {
+    function openSidebar() {
+        var btn = window.parent.document.querySelector('[data-testid="collapsedControl"]');
+        if (btn) { btn.click(); }
+    }
+    setTimeout(openSidebar, 400);
+})();
+</script>
+""", unsafe_allow_html=True)
+
 # ─── Custom CSS ─────────────────────────────────────────────────────────────
 st.markdown("""
 <style>
@@ -266,7 +279,26 @@ hr { border-color: var(--border) !important; }
 /* Hide default Streamlit chrome */
 #MainMenu { visibility: hidden; }
 footer { visibility: hidden; }
-header { visibility: hidden; }
+
+/* Hide header bar visually but keep it in layout so toggle stays accessible */
+header[data-testid="stHeader"] {
+    background: transparent !important;
+    border-bottom: none !important;
+}
+/* Keep only the deploy/share buttons hidden, show sidebar toggle */
+header[data-testid="stHeader"] > div:first-child {
+    visibility: hidden;
+}
+/* Sidebar collapse/expand arrow — always visible */
+[data-testid="collapsedControl"] {
+    visibility: visible !important;
+    display: flex !important;
+    opacity: 1 !important;
+    color: var(--accent) !important;
+}
+[data-testid="collapsedControl"] svg path {
+    fill: var(--accent) !important;
+}
 </style>
 """, unsafe_allow_html=True)
 
@@ -477,7 +509,7 @@ def run_pipeline(img_array, mode='canny', threshold=128, epsilon=1.0):
     }
 
 
-# ─── Sidebar ────────────────────────────────────────────────────────────────
+# ─── Sidebar (informational only — settings moved inline) ────────────────────
 
 with st.sidebar:
     st.markdown("""
@@ -485,16 +517,12 @@ with st.sidebar:
         <div style="font-family:'Space Mono',monospace;font-size:0.6rem;
                     color:#555566;letter-spacing:3px;text-transform:uppercase;
                     margin-bottom:1rem;">⚙ Pipeline Settings</div>
+        <div style="font-size:0.75rem;color:#aaaacc;line-height:1.6;">
+            Use the <b style="color:#7cfc8e;">⚙ PIPELINE SETTINGS</b> expander
+            in the main panel to configure mode, epsilon and threshold.
+        </div>
     </div>
-    """, unsafe_allow_html=True)
-
-    mode = st.selectbox(
-        "LINE ART MODE",
-        options=["canny", "adaptive", "xdog"],
-        index=0,
-    )
-
-    st.markdown("""
+    <hr style="border-color:#2a2a38;">
     <div class="mode-card">
         <strong>CANNY</strong><br>
         Edge detection via Canny algorithm. Great for photos and complex scenes.<br>
@@ -510,24 +538,7 @@ with st.sidebar:
         Extended Difference of Gaussians. Stylized, artistic line art.<br>
         <span class="tag">artistic</span> <span class="tag">stylized</span>
     </div>
-    """, unsafe_allow_html=True)
-
-    st.markdown("<br>", unsafe_allow_html=True)
-
-    epsilon = st.slider(
-        "RDP EPSILON (simplification)",
-        min_value=0.5, max_value=5.0, value=1.0, step=0.5,
-        help="Higher = fewer path points, smoother/simpler output"
-    )
-
-    threshold = st.slider(
-        "THRESHOLD (xdog only)",
-        min_value=64, max_value=200, value=128, step=8,
-    )
-
-    st.markdown("<hr>", unsafe_allow_html=True)
-
-    st.markdown("""
+    <hr style="border-color:#2a2a38;">
     <div style="font-family:'Space Mono',monospace;font-size:0.6rem;
                 color:#555566;letter-spacing:2px;text-transform:uppercase;margin-bottom:0.8rem;">
         ε — Epsilon Guide
@@ -552,6 +563,51 @@ st.markdown("""
     </div>
 </div>
 """, unsafe_allow_html=True)
+
+# ── Inline Pipeline Settings (always accessible) ─────────────────────────────
+with st.expander("⚙  PIPELINE SETTINGS", expanded=False):
+    col_s1, col_s2, col_s3 = st.columns([2, 2, 2])
+    with col_s1:
+        mode = st.selectbox(
+            "LINE ART MODE",
+            options=["canny", "adaptive", "xdog"],
+            index=0,
+            key="mode_inline",
+        )
+    with col_s2:
+        epsilon = st.slider(
+            "RDP EPSILON (simplification)",
+            min_value=0.5, max_value=5.0, value=1.0, step=0.5,
+            key="epsilon_inline",
+            help="Higher = fewer path points, smoother/simpler output"
+        )
+    with col_s3:
+        threshold = st.slider(
+            "THRESHOLD (xdog only)",
+            min_value=64, max_value=200, value=128, step=8,
+            key="threshold_inline",
+        )
+    st.markdown("""
+    <div style="display:flex;gap:12px;margin-top:0.5rem;flex-wrap:wrap;">
+        <div class="mode-card" style="flex:1;min-width:160px;">
+            <strong>CANNY</strong><br>Edge detection. Great for photos.<br>
+            <span class="tag">photos</span>
+        </div>
+        <div class="mode-card" style="flex:1;min-width:160px;">
+            <strong>ADAPTIVE</strong><br>Best for documents &amp; sketches.<br>
+            <span class="tag">documents</span>
+        </div>
+        <div class="mode-card" style="flex:1;min-width:160px;">
+            <strong>XDOG</strong><br>Stylized, artistic line art.<br>
+            <span class="tag">artistic</span>
+        </div>
+    </div>
+    """, unsafe_allow_html=True)
+
+# Use inline values (sidebar is now informational only)
+mode      = st.session_state.get("mode_inline", "canny")
+epsilon   = st.session_state.get("epsilon_inline", 1.0)
+threshold = st.session_state.get("threshold_inline", 128)
 
 # Tabs
 tab_single, tab_compare, tab_pdf = st.tabs(["  🖼  SINGLE IMAGE  ", "  🔬  MODE COMPARE  ", "  📄  PDF BATCH  "])
@@ -718,6 +774,11 @@ with tab_pdf:
     )
 
     if uploaded_pdf:
+        # Download options
+        dl_col1, dl_col2 = st.columns([3, 1])
+        with dl_col2:
+            show_lineart = st.toggle("🎨 Show Line Art Preview", value=True)
+
         run_pdf = st.button("📄  PROCESS PDF", use_container_width=False)
 
         if run_pdf:
@@ -727,44 +788,119 @@ with tab_pdf:
 
                 doc   = fitz.open(pdf_path)
                 found = 0
-                svgs  = {}
+                svgs       = {}   # name → svg bytes
+                line_arts  = {}   # name → PNG bytes of line art
+                previews   = []   # list of (label, original_rgb, line_art_array, svg_b64)
 
                 prog = st.progress(0, text=f"Scanning {len(doc)} pages…")
 
                 for pn, page in enumerate(doc):
                     for idx, info in enumerate(page.get_images(full=True)):
                         found += 1
+                        label = f"p{pn+1}_img{idx+1}"
                         try:
-                            bi   = doc.extract_image(info[0])
-                            arr  = np.frombuffer(bi['image'], np.uint8)
-                            img  = cv2.imdecode(arr, cv2.IMREAD_COLOR)
+                            bi  = doc.extract_image(info[0])
+                            arr = np.frombuffer(bi['image'], np.uint8)
+                            img = cv2.imdecode(arr, cv2.IMREAD_COLOR)
                             if img is None: continue
-                            la   = image_to_line_art(img, mode=mode, threshold=threshold)
-                            raw_svg   = os.path.join(tmp, f'p{pn+1}_i{idx+1}_raw.svg')
-                            final_svg = os.path.join(tmp, f'p{pn+1}_i{idx+1}.svg')
+
+                            img_rgb = cv2.cvtColor(img, cv2.COLOR_BGR2RGB)
+                            la      = image_to_line_art(img, mode=mode, threshold=threshold)
+
+                            # Save line art as PNG bytes
+                            la_pil     = Image.fromarray(la)
+                            la_buf     = io.BytesIO()
+                            la_pil.save(la_buf, format='PNG')
+                            line_arts[f"{label}_lineart.png"] = la_buf.getvalue()
+
+                            # Trace to SVG
+                            raw_svg   = os.path.join(tmp, f'{label}_raw.svg')
+                            final_svg = os.path.join(tmp, f'{label}.svg')
                             line_art_to_svg(la, raw_svg)
                             content = open(raw_svg).read()
                             simp, _, _ = simplify_svg_content(content, epsilon)
                             open(final_svg, 'w').write(simp)
-                            svgs[f"p{pn+1}_img{idx+1}.svg"] = open(final_svg, 'rb').read()
+                            svg_bytes = open(final_svg, 'rb').read()
+                            svgs[f"{label}.svg"] = svg_bytes
+
+                            # Store preview data
+                            svg_b64 = base64.b64encode(svg_bytes).decode()
+                            previews.append((label, img_rgb, la, svg_b64))
+
                         except Exception as e:
-                            st.warning(f"p{pn+1} img{idx+1}: {e}")
+                            st.warning(f"{label}: {e}")
                     prog.progress(int((pn + 1) / len(doc) * 100), text=f"Page {pn+1}/{len(doc)}")
 
                 if svgs:
-                    zip_buf = io.BytesIO()
-                    with zipfile.ZipFile(zip_buf, 'w') as zf:
-                        for name, data in svgs.items():
-                            zf.writestr(name, data)
-                    zip_buf.seek(0)
-
                     st.success(f"✅ Converted {len(svgs)} / {found} images")
-                    st.download_button(
-                        label=f"⬇  Download {len(svgs)} SVGs as ZIP",
-                        data=zip_buf.getvalue(),
-                        file_name=f"{Path(uploaded_pdf.name).stem}_svgs.zip",
-                        mime="application/zip",
-                    )
+
+                    # ── Download buttons ──────────────────────────────────
+                    btn_col1, btn_col2 = st.columns(2)
+
+                    with btn_col1:
+                        svg_zip = io.BytesIO()
+                        with zipfile.ZipFile(svg_zip, 'w') as zf:
+                            for name, data in svgs.items():
+                                zf.writestr(name, data)
+                        svg_zip.seek(0)
+                        st.download_button(
+                            label=f"⬇  Download {len(svgs)} SVGs as ZIP",
+                            data=svg_zip.getvalue(),
+                            file_name=f"{Path(uploaded_pdf.name).stem}_svgs.zip",
+                            mime="application/zip",
+                            use_container_width=True,
+                        )
+
+                    with btn_col2:
+                        la_zip = io.BytesIO()
+                        with zipfile.ZipFile(la_zip, 'w') as zf:
+                            for name, data in line_arts.items():
+                                zf.writestr(name, data)
+                        la_zip.seek(0)
+                        st.download_button(
+                            label=f"⬇  Download {len(line_arts)} Line Arts as ZIP",
+                            data=la_zip.getvalue(),
+                            file_name=f"{Path(uploaded_pdf.name).stem}_linearts.zip",
+                            mime="application/zip",
+                            use_container_width=True,
+                        )
+
+                    # ── Preview Grid ──────────────────────────────────────
+                    if show_lineart and previews:
+                        st.markdown("<br>", unsafe_allow_html=True)
+                        st.markdown(
+                            '<div class="section-label">Line Art Preview</div>',
+                            unsafe_allow_html=True
+                        )
+                        # Show 3 columns: original | line art | SVG
+                        st.markdown("""
+                        <div style="display:grid;grid-template-columns:repeat(3,1fr);
+                                    gap:6px;margin-bottom:0.5rem;text-align:center;">
+                            <div style="font-family:'Space Mono',monospace;font-size:0.62rem;
+                                        color:#555566;letter-spacing:2px;">ORIGINAL</div>
+                            <div style="font-family:'Space Mono',monospace;font-size:0.62rem;
+                                        color:#7cfc8e;letter-spacing:2px;">LINE ART</div>
+                            <div style="font-family:'Space Mono',monospace;font-size:0.62rem;
+                                        color:#4af0c8;letter-spacing:2px;">VECTOR SVG</div>
+                        </div>
+                        """, unsafe_allow_html=True)
+
+                        for label, orig_rgb, la_arr, svg_b64 in previews:
+                            c1, c2, c3 = st.columns(3)
+                            with c1:
+                                st.image(orig_rgb, use_container_width=True, caption=label)
+                            with c2:
+                                st.image(la_arr, use_container_width=True, clamp=True,
+                                         caption=f"{mode.upper()} line art")
+                            with c3:
+                                st.markdown(
+                                    f'<img src="data:image/svg+xml;base64,{svg_b64}" '
+                                    f'style="width:100%;border-radius:6px;background:#fff;" />',
+                                    unsafe_allow_html=True
+                                )
+                                st.caption("Vector SVG")
+                            st.markdown("<hr style='border-color:#2a2a38;margin:0.5rem 0;'>",
+                                        unsafe_allow_html=True)
                 else:
                     st.warning("No images found or extractable in this PDF.")
     else:
